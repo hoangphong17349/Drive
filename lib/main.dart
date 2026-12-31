@@ -46,6 +46,21 @@ class _FolderPageState extends State<FolderPage> {
 
   DriveStore get _store => widget.store;
 
+  late final AppLifecycleListener _lifecycle;
+
+  @override
+  void initState() {
+    super.initState();
+    // Quay lại app thì tải lại, để thấy file app Docs vừa gửi.
+    _lifecycle = AppLifecycleListener(onResume: () => setState(() {}));
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
+
   void _message(String text) => ScaffoldMessenger.of(context)
       .showSnackBar(SnackBar(content: Text(text)));
 

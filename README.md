@@ -4,6 +4,8 @@ App quản lý file trên máy (Flutter, Android). File lưu riêng trong app, c
 
 **Tính năng:** tạo thư mục, thêm file từ máy, mở bằng app khác, đổi tên, xóa, tìm theo tên.
 
+**Nối với app Docs** (repo `test`): Docs tự gửi bản `.txt` vào thư mục `Docs`. Code nhận ở `native/InboxProvider.kt`, chỉ nhận từ app ký cùng khóa.
+
 **Lưu ý:** gỡ app là mất toàn bộ file đã lưu trong app.
 
 ## Lấy APK
