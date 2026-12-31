@@ -10,7 +10,7 @@ App quản lý file trên máy (Flutter, Android). File lưu riêng trong app, c
 
 ## Lấy APK
 
-Tab Actions → Build APK → lần chạy mới nhất có dấu ✅ → Artifacts → `drive-apk`.
+Tải thẳng bản mới nhất: https://github.com/hoangphong17349/Drive/releases/download/apk/drive.apk
 
 ## Khóa ký: KHÔNG tạo lại
 
