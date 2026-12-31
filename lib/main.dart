@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:open_file/open_file.dart';
 import 'package:path_provider/path_provider.dart';
 
+import 'docs_page.dart';
 import 'store.dart';
 
 Future<void> main() async {
@@ -222,6 +223,14 @@ class _FolderPageState extends State<FolderPage> {
       body: Column(
         children: [
           if (_busy) const LinearProgressIndicator(),
+          if (isRoot && !_searching)
+            ListTile(
+              leading: const Icon(Icons.folder_shared),
+              title: const Text('Tài liệu Docs'),
+              subtitle: const Text('Thư mục chung với app Soạn thảo'),
+              onTap: () => Navigator.push(context,
+                  MaterialPageRoute(builder: (_) => const DocsPage())),
+            ),
           Expanded(
             child: items.isEmpty
                 ? Center(

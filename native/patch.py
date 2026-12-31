@@ -1,17 +1,14 @@
 """Chèn phần Android riêng vào dự án do `flutter create` sinh ra."""
 import pathlib
-import shutil
 
 main = pathlib.Path('android/app/src/main')
-shutil.copy('native/InboxProvider.kt', main / 'kotlin/com/example/drive/InboxProvider.kt')
+out = main / 'kotlin/com/example/drive'
+for f in pathlib.Path('native').glob('*.kt'):
+    (out / f.name).write_text(f.read_text().replace('package PACKAGE', 'package com.example.drive'))
 
 manifest = main / 'AndroidManifest.xml'
 text = manifest.read_text()
-assert 'android:label="drive"' in text and '</application>' in text
+assert 'android:label="drive"' in text and '<queries>' in text
 text = text.replace('android:label="drive"', 'android:label="Drive"')
-text = text.replace('</application>', '''    <provider
-            android:name=".InboxProvider"
-            android:authorities="com.example.drive.inbox"
-            android:exported="true" />
-    </application>''')
+text = text.replace('<queries>', '<queries>\n        <package android:name="com.example.soan_thao" />', 1)
 manifest.write_text(text)

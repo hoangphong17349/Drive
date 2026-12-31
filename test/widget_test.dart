@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:drive/docs_page.dart';
 import 'package:drive/main.dart';
 import 'package:drive/store.dart';
 import 'package:flutter/material.dart';
@@ -59,5 +60,27 @@ void main() {
     await tester.tap(find.widgetWithText(TextButton, 'Xóa'));
     await tester.pumpAndSettle();
     expect(store.list(store.root), isEmpty);
+  });
+
+  testWidgets('hiện tài liệu chung và mở trong Docs', (tester) async {
+    String? opened;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(folderChannel,
+        (call) async {
+      if (call.method == 'hasFolder') return true;
+      if (call.method == 'list') {
+        return [
+          {'name': 'Toán.sdoc', 'size': 10, 'modified': 0}
+        ];
+      }
+      if (call.method == 'openInDocs') opened = (call.arguments as Map)['name'];
+      return true;
+    });
+
+    await tester.pumpWidget(DriveApp(store: store));
+    await tester.tap(find.text('Tài liệu Docs'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Toán'));
+    await tester.pumpAndSettle();
+    expect(opened, 'Toán.sdoc');
   });
 }
