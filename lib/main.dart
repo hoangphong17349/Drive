@@ -232,6 +232,16 @@ class _FolderPageState extends State<FolderPage> {
         .invokeMethod('move', {'name': item.path, 'to': to}));
   }
 
+  Future<void> _copyId(Item item) async {
+    try {
+      final id = await docId(item.path);
+      await Clipboard.setData(ClipboardData(text: id));
+      if (mounted) _message('Đã sao chép ID: $id');
+    } catch (_) {
+      if (mounted) _message('Không lấy được ID của tài liệu này');
+    }
+  }
+
   Future<void> _delete(Item item) async {
     final ok = await showDialog<bool>(
       context: context,
@@ -301,12 +311,15 @@ class _FolderPageState extends State<FolderPage> {
         onSelected: (v) => switch (v) {
           'rename' => _rename(item),
           'move' => _move(item),
+          'id' => _copyId(item),
           _ => _delete(item),
         },
-        itemBuilder: (_) => const [
-          PopupMenuItem(value: 'rename', child: Text('Đổi tên')),
-          PopupMenuItem(value: 'move', child: Text('Di chuyển')),
-          PopupMenuItem(value: 'delete', child: Text('Xóa')),
+        itemBuilder: (_) => [
+          if (item.isDoc)
+            const PopupMenuItem(value: 'id', child: Text('Sao chép ID')),
+          const PopupMenuItem(value: 'rename', child: Text('Đổi tên')),
+          const PopupMenuItem(value: 'move', child: Text('Di chuyển')),
+          const PopupMenuItem(value: 'delete', child: Text('Xóa')),
         ],
       ),
       onTap: () => _open(item),

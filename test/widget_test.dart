@@ -5,10 +5,13 @@ import 'package:drive/store.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+final texts = <String, String>{};
+
 /// Giả lập thư mục đã chọn: đường dẫn -> là thư mục hay không.
 Map<String, bool> fakeFolder(List<String> opened) {
   TestWidgetsFlutterBinding.ensureInitialized();
   final files = <String, bool>{};
+  texts.clear();
   TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
       .setMockMethodCallHandler(folderChannel, (call) async {
     final args = (call.arguments ?? {}) as Map;
@@ -28,7 +31,10 @@ Map<String, bool> fakeFolder(List<String> opened) {
       case 'mkdir':
         files[name!] = true;
         return name;
-      case 'create' || 'import':
+      case 'read':
+        return texts[name];
+      case 'write' || 'create' || 'import':
+        if (args['text'] != null) texts[name!] = args['text'] as String;
         files[name!] = false;
         return name;
       case 'rename':
@@ -115,6 +121,17 @@ void main() {
 
     expect(files, {'Học': true, 'Học/A.sdoc': false});
     expect(find.text('A'), findsNothing);
+  });
+
+  test('cấp ID một lần, tài liệu mới có sẵn ID', () async {
+    texts['A.sdoc'] = '{"title":"A","body":"x","content":null}';
+    final id = await docId('A.sdoc');
+    expect(id, hasLength(10));
+    expect(await docId('A.sdoc'), id);
+    expect(texts['A.sdoc'], contains('"body":"x"'));
+
+    await createDoc('', 'B');
+    expect(texts['B.sdoc'], contains('"id":"'));
   });
 
   test('chuyển file cũ sang thư mục chung', () async {
