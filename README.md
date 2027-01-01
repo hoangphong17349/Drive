@@ -2,7 +2,7 @@
 
 App quản lý file trên máy (Flutter, Android), chưa đồng bộ online.
 
-**Tính năng:** trang chính là thư mục người dùng chọn; tạo tài liệu, tạo thư mục, thêm file từ máy, mở, đổi tên, xóa, tìm theo tên (cả thư mục con).
+**Tính năng:** trang chính là thư mục người dùng chọn; tạo tài liệu, tạo thư mục, thêm file từ máy, mở, đổi tên, di chuyển, xóa, tìm theo tên (cả thư mục con).
 
 **Dùng chung với app Soạn thảo** (repo `test`): hai app chọn cùng thư mục, bấm file `.sdoc` để mở trong Soạn thảo. Code Android ở `native/` (`FolderChannel.kt` giống hệt bên repo `test`).
 

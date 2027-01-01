@@ -46,6 +46,25 @@ Future<List<Item>> listItems(String dir, {String query = ''}) async {
     });
 }
 
+/// Các thư mục có thể chuyển [item] tới, "" là ngoài cùng.
+Future<List<String>> moveTargets(Item item) async {
+  final all = await folderChannel.invokeListMethod<Map<dynamic, dynamic>>(
+      'list', {'dir': '', 'recursive': true});
+  final parent =
+      item.path.substring(0, item.path.length - item.name.length);
+  return [
+    '',
+    ...all!.map(Item.fromMap).where((i) => i.isDir).map((i) => i.path),
+  ]
+      // Bỏ chỗ đang nằm, chính nó và thư mục con của nó.
+      .where((d) =>
+          joinPath(d, item.name) != '$parent${item.name}' &&
+          d != item.path &&
+          !d.startsWith('${item.path}/'))
+      .toList()
+    ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+}
+
 /// Trả về lỗi nếu tên không dùng được, ngược lại trả về null.
 String? checkName(String name) {
   final n = name.trim();

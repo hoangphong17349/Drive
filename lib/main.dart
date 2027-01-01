@@ -200,6 +200,38 @@ class _FolderPageState extends State<FolderPage> {
         .invokeMethod('rename', {'name': item.path, 'to': name}));
   }
 
+  Future<void> _move(Item item) async {
+    final List<String> targets;
+    try {
+      targets = await moveTargets(item);
+    } on PlatformException catch (e) {
+      if (mounted) _message('Lỗi: ${e.message}');
+      return;
+    }
+    if (!mounted) return;
+    if (targets.isEmpty) return _message('Chưa có thư mục nào khác');
+    final to = await showDialog<String>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: Text('Chuyển "${item.label}" tới'),
+        children: [
+          for (final dir in targets)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(context, dir),
+              child: Row(children: [
+                const Icon(Icons.folder),
+                const SizedBox(width: 12),
+                Expanded(child: Text(dir.isEmpty ? 'Drive của tôi' : dir)),
+              ]),
+            ),
+        ],
+      ),
+    );
+    if (to == null || !mounted) return;
+    await _run(() => folderChannel
+        .invokeMethod('move', {'name': item.path, 'to': to}));
+  }
+
   Future<void> _delete(Item item) async {
     final ok = await showDialog<bool>(
       context: context,
@@ -266,9 +298,14 @@ class _FolderPageState extends State<FolderPage> {
       title: Text(item.label, maxLines: 1, overflow: TextOverflow.ellipsis),
       subtitle: details.isEmpty ? null : Text(details),
       trailing: PopupMenuButton<String>(
-        onSelected: (v) => v == 'rename' ? _rename(item) : _delete(item),
+        onSelected: (v) => switch (v) {
+          'rename' => _rename(item),
+          'move' => _move(item),
+          _ => _delete(item),
+        },
         itemBuilder: (_) => const [
           PopupMenuItem(value: 'rename', child: Text('Đổi tên')),
+          PopupMenuItem(value: 'move', child: Text('Di chuyển')),
           PopupMenuItem(value: 'delete', child: Text('Xóa')),
         ],
       ),

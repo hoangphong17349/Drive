@@ -34,6 +34,9 @@ Map<String, bool> fakeFolder(List<String> opened) {
       case 'rename':
         files[joinPath(parent(name!), args['to'] as String)] =
             files.remove(name)!;
+      case 'move':
+        final base = name!.substring(name.lastIndexOf('/') + 1);
+        files[joinPath(args['to'] as String, base)] = files.remove(name)!;
       case 'delete':
         files.remove(name);
       case 'openInDocs':
@@ -96,6 +99,22 @@ void main() {
     await tester.tap(find.widgetWithText(TextButton, 'Xóa'));
     await tester.pumpAndSettle();
     expect(files, isEmpty);
+  });
+
+  testWidgets('di chuyển tài liệu vào thư mục', (tester) async {
+    files['Học'] = true;
+    files['A.sdoc'] = false;
+    await tester.pumpWidget(const DriveApp());
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(PopupMenuButton<String>).last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Di chuyển'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(SimpleDialogOption, 'Học'));
+    await tester.pumpAndSettle();
+
+    expect(files, {'Học': true, 'Học/A.sdoc': false});
+    expect(find.text('A'), findsNothing);
   });
 
   test('chuyển file cũ sang thư mục chung', () async {
