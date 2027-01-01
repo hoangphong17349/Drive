@@ -2,22 +2,22 @@ import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
-import 'package:open_file/open_file.dart';
+import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
-import 'docs_page.dart';
 import 'store.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final docs = await getApplicationDocumentsDirectory();
-  runApp(DriveApp(store: DriveStore(Directory('${docs.path}/drive'))));
+  runApp(DriveApp(oldFiles: Directory('${docs.path}/drive')));
 }
 
 class DriveApp extends StatelessWidget {
-  const DriveApp({super.key, required this.store});
+  const DriveApp({super.key, this.oldFiles});
 
-  final DriveStore store;
+  /// Nơi bản cũ lưu file, để chuyển sang thư mục đã chọn.
+  final Directory? oldFiles;
 
   @override
   Widget build(BuildContext context) {
@@ -25,16 +25,17 @@ class DriveApp extends StatelessWidget {
       title: 'Drive',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(colorSchemeSeed: Colors.green),
-      home: FolderPage(store: store, folder: store.root),
+      home: FolderPage(oldFiles: oldFiles),
     );
   }
 }
 
 class FolderPage extends StatefulWidget {
-  const FolderPage({super.key, required this.store, required this.folder});
+  const FolderPage({super.key, this.dir = '', this.oldFiles});
 
-  final DriveStore store;
-  final Directory folder;
+  /// Đường dẫn trong thư mục đã chọn, "" là ngoài cùng.
+  final String dir;
+  final Directory? oldFiles;
 
   @override
   State<FolderPage> createState() => _FolderPageState();
@@ -44,16 +45,21 @@ class _FolderPageState extends State<FolderPage> {
   String _query = '';
   bool _searching = false;
   bool _busy = false;
-
-  DriveStore get _store => widget.store;
+  bool _needsFolder = false;
+  List<Item>? _items;
+  int _loads = 0;
+  Future<void>? _migrating;
 
   late final AppLifecycleListener _lifecycle;
+
+  bool get _isRoot => widget.dir.isEmpty;
 
   @override
   void initState() {
     super.initState();
-    // Quay lại app thì tải lại, để thấy file app Docs vừa gửi.
-    _lifecycle = AppLifecycleListener(onResume: () => setState(() {}));
+    // Quay lại app thì tải lại, để thấy thay đổi từ app khác.
+    _lifecycle = AppLifecycleListener(onResume: _load);
+    _load();
   }
 
   @override
@@ -65,14 +71,58 @@ class _FolderPageState extends State<FolderPage> {
   void _message(String text) => ScaffoldMessenger.of(context)
       .showSnackBar(SnackBar(content: Text(text)));
 
+  Future<void> _load() async {
+    final load = ++_loads;
+    try {
+      if (!(await folderChannel.invokeMethod<bool>('hasFolder') ?? false)) {
+        if (mounted) setState(() => _needsFolder = true);
+        return;
+      }
+      await _moveOldFiles();
+      final items = await listItems(widget.dir, query: _query);
+      // Bỏ kết quả cũ nếu đã có lần tải mới hơn.
+      if (!mounted || load != _loads) return;
+      setState(() {
+        _items = items;
+        _needsFolder = false;
+      });
+    } on PlatformException catch (e) {
+      if (!mounted || load != _loads) return;
+      setState(() {
+        _items = [];
+        _needsFolder = _isRoot;
+      });
+      _message('Lỗi thư mục: ${e.message}');
+    }
+  }
+
+  Future<void> _moveOldFiles() async {
+    final old = widget.oldFiles;
+    if (old == null) return;
+    try {
+      await (_migrating ??= migrate(old));
+    } catch (_) {
+      if (mounted) _message('Chưa chuyển hết file cũ, sẽ thử lại sau');
+    } finally {
+      _migrating = null;
+    }
+  }
+
+  Future<void> _pick() async {
+    if (await folderChannel.invokeMethod<bool>('pickFolder') ?? false) {
+      setState(() => _items = null);
+      await _load();
+    }
+  }
+
   /// Chạy một thao tác file, báo lỗi nếu hỏng rồi tải lại danh sách.
   Future<void> _run(Future<void> Function() action) async {
     try {
       await action();
-    } on FileSystemException catch (e) {
-      if (mounted) _message('Lỗi: ${e.osError?.message ?? e.message}');
+    } on PlatformException catch (e) {
+      if (mounted) _message('Lỗi: ${e.message}');
     }
-    if (mounted) setState(() {});
+    if (mounted) await _load();
   }
 
   Future<String?> _askName(String title, [String initial = '']) =>
@@ -81,10 +131,21 @@ class _FolderPageState extends State<FolderPage> {
         builder: (_) => NameDialog(title: title, initial: initial),
       );
 
+  bool _taken(String name) =>
+      _items?.any((i) => i.name.toLowerCase() == name.toLowerCase()) ?? false;
+
+  Future<void> _newDoc() async {
+    final title = await _askName('Tài liệu mới');
+    if (title == null || !mounted) return;
+    await _run(() async => _openInDocs(await createDoc(widget.dir, title)));
+  }
+
   Future<void> _newFolder() async {
     final name = await _askName('Thư mục mới');
     if (name == null || !mounted) return;
-    await _run(() async => _store.createFolder(widget.folder, name));
+    if (_taken(name)) return _message('Đã có tên này');
+    await _run(() => folderChannel
+        .invokeMethod('mkdir', {'name': joinPath(widget.dir, name)}));
   }
 
   Future<void> _upload() async {
@@ -95,43 +156,57 @@ class _FolderPageState extends State<FolderPage> {
       for (final file in files) {
         final path = file.path;
         if (path != null) {
-          await _store.import(widget.folder, path, file.name);
+          await folderChannel.invokeMethod('import',
+              {'name': joinPath(widget.dir, file.name), 'source': path});
         }
       }
     });
     if (mounted) setState(() => _busy = false);
   }
 
-  Future<void> _open(FileSystemEntity item) async {
-    if (item is Directory) {
+  Future<void> _openInDocs(String path) async {
+    final ok =
+        await folderChannel.invokeMethod<bool>('openInDocs', {'name': path});
+    if (ok != true && mounted) _message('Chưa cài app Soạn thảo bản mới');
+  }
+
+  Future<void> _open(Item item) async {
+    if (item.isDir) {
       await Navigator.push(
         context,
-        MaterialPageRoute(
-            builder: (_) => FolderPage(store: _store, folder: item)),
+        MaterialPageRoute(builder: (_) => FolderPage(dir: item.path)),
       );
-      if (mounted) setState(() {});
+      if (mounted) await _load();
       return;
     }
-    final result = await OpenFile.open(item.path);
-    if (result.type != ResultType.done && mounted) {
-      _message('Không mở được: chưa có app đọc loại file này');
+    try {
+      if (item.isDoc) return await _openInDocs(item.path);
+      final ok = await folderChannel
+          .invokeMethod<bool>('open', {'name': item.path});
+      if (ok != true && mounted) {
+        _message('Không mở được: chưa có app đọc loại file này');
+      }
+    } on PlatformException catch (e) {
+      if (mounted) _message('Lỗi: ${e.message}');
     }
   }
 
-  Future<void> _rename(FileSystemEntity item) async {
-    final name = await _askName('Đổi tên', DriveStore.nameOf(item));
+  Future<void> _rename(Item item) async {
+    var name = await _askName('Đổi tên', item.label);
     if (name == null || !mounted) return;
-    await _run(() async => _store.rename(item, name));
+    if (item.isDoc) name = '$name$docExtension';
+    if (name == item.name) return;
+    await _run(() => folderChannel
+        .invokeMethod('rename', {'name': item.path, 'to': name}));
   }
 
-  Future<void> _delete(FileSystemEntity item) async {
+  Future<void> _delete(Item item) async {
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text(item is Directory
-            ? 'Xóa thư mục và mọi thứ bên trong?'
-            : 'Xóa file?'),
-        content: Text(DriveStore.nameOf(item)),
+        title: Text(
+            item.isDir ? 'Xóa thư mục và mọi thứ bên trong?' : 'Xóa file?'),
+        content: Text('${item.label}\n\nFile sẽ bị xóa khỏi máy.'),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(context, false),
@@ -143,45 +218,53 @@ class _FolderPageState extends State<FolderPage> {
       ),
     );
     if (ok != true || !mounted) return;
-    await _run(() async => _store.delete(item));
+    await _run(
+        () => folderChannel.invokeMethod('delete', {'name': item.path}));
   }
 
   void _addMenu() {
     showModalBottomSheet<void>(
       context: context,
-      builder: (sheet) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
+      builder: (sheet) {
+        Widget option(IconData icon, String text, VoidCallback action) =>
             ListTile(
-              leading: const Icon(Icons.create_new_folder_outlined),
-              title: const Text('Thư mục mới'),
+              leading: Icon(icon),
+              title: Text(text),
               onTap: () {
                 Navigator.pop(sheet);
-                _newFolder();
+                action();
               },
-            ),
-            ListTile(
-              leading: const Icon(Icons.upload_file),
-              title: const Text('Thêm file từ máy'),
-              onTap: () {
-                Navigator.pop(sheet);
-                _upload();
-              },
-            ),
-          ],
-        ),
-      ),
+            );
+        return SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              option(Icons.note_add_outlined, 'Tài liệu mới', _newDoc),
+              option(Icons.create_new_folder_outlined, 'Thư mục mới',
+                  _newFolder),
+              option(Icons.upload_file, 'Thêm file từ máy', _upload),
+            ],
+          ),
+        );
+      },
     );
   }
 
-  Widget _tile(FileSystemEntity item) {
-    final isFolder = item is Directory;
+  Widget _tile(Item item) {
+    final details = [
+      // Khi tìm kiếm thì cho biết file nằm ở đâu.
+      if (_query.isNotEmpty && item.path.contains('/'))
+        item.path.substring(0, item.path.lastIndexOf('/')),
+      if (!item.isDir) formatSize(item.size),
+    ].join(' · ');
     return ListTile(
-      leading: Icon(isFolder ? Icons.folder : Icons.insert_drive_file_outlined),
-      title: Text(DriveStore.nameOf(item),
-          maxLines: 1, overflow: TextOverflow.ellipsis),
-      subtitle: item is File ? Text(formatSize(item.lengthSync())) : null,
+      leading: Icon(item.isDir
+          ? Icons.folder
+          : item.isDoc
+              ? Icons.description
+              : Icons.insert_drive_file_outlined),
+      title: Text(item.label, maxLines: 1, overflow: TextOverflow.ellipsis),
+      subtitle: details.isEmpty ? null : Text(details),
       trailing: PopupMenuButton<String>(
         onSelected: (v) => v == 'rename' ? _rename(item) : _delete(item),
         itemBuilder: (_) => const [
@@ -193,13 +276,42 @@ class _FolderPageState extends State<FolderPage> {
     );
   }
 
+  Widget _body() {
+    if (_needsFolder) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                'Chọn thư mục làm trang chính, ví dụ Documents/SoanThao.\n'
+                'Hãy chọn cùng thư mục với app Soạn thảo.',
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 16),
+              FilledButton(
+                  onPressed: _pick, child: const Text('Chọn thư mục')),
+            ],
+          ),
+        ),
+      );
+    }
+    final items = _items;
+    if (items == null) return const Center(child: CircularProgressIndicator());
+    if (items.isEmpty) {
+      return Center(
+          child: Text(_query.isEmpty ? 'Bấm + để thêm' : 'Không tìm thấy'));
+    }
+    return ListView.builder(
+      padding: const EdgeInsets.only(bottom: 88),
+      itemCount: items.length,
+      itemBuilder: (_, i) => _tile(items[i]),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final isRoot = widget.folder.path == _store.root.path;
-    final exists = widget.folder.existsSync();
-    final items = exists
-        ? _store.list(widget.folder, query: _query)
-        : <FileSystemEntity>[];
     return Scaffold(
       appBar: AppBar(
         title: _searching
@@ -207,48 +319,45 @@ class _FolderPageState extends State<FolderPage> {
                 autofocus: true,
                 decoration: const InputDecoration(
                     hintText: 'Tìm theo tên...', border: InputBorder.none),
-                onChanged: (v) => setState(() => _query = v),
+                onChanged: (v) {
+                  _query = v;
+                  _load();
+                },
               )
-            : Text(isRoot ? 'Drive của tôi' : DriveStore.nameOf(widget.folder)),
+            : Text(_isRoot
+                ? 'Drive của tôi'
+                : widget.dir.substring(widget.dir.lastIndexOf('/') + 1)),
         actions: [
-          IconButton(
-            icon: Icon(_searching ? Icons.close : Icons.search),
-            onPressed: () => setState(() {
-              _searching = !_searching;
-              _query = '';
-            }),
-          ),
+          if (!_needsFolder)
+            IconButton(
+              icon: Icon(_searching ? Icons.close : Icons.search),
+              onPressed: () {
+                setState(() {
+                  _searching = !_searching;
+                  _query = '';
+                });
+                _load();
+              },
+            ),
+          if (_isRoot && !_searching)
+            IconButton(
+                onPressed: _pick,
+                tooltip: 'Đổi thư mục',
+                icon: const Icon(Icons.folder_open)),
         ],
       ),
       body: Column(
         children: [
           if (_busy) const LinearProgressIndicator(),
-          if (isRoot && !_searching)
-            ListTile(
-              leading: const Icon(Icons.folder_shared),
-              title: const Text('Tài liệu Docs'),
-              subtitle: const Text('Thư mục chung với app Soạn thảo'),
-              onTap: () => Navigator.push(context,
-                  MaterialPageRoute(builder: (_) => const DocsPage())),
-            ),
-          Expanded(
-            child: items.isEmpty
-                ? Center(
-                    child: Text(_query.isEmpty
-                        ? 'Bấm + để thêm file hoặc thư mục'
-                        : 'Không tìm thấy'))
-                : ListView.builder(
-                    padding: const EdgeInsets.only(bottom: 88),
-                    itemCount: items.length,
-                    itemBuilder: (_, i) => _tile(items[i]),
-                  ),
-          ),
+          Expanded(child: _body()),
         ],
       ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: _busy ? null : _addMenu,
-        child: const Icon(Icons.add),
-      ),
+      floatingActionButton: _needsFolder || _items == null
+          ? null
+          : FloatingActionButton(
+              onPressed: _busy ? null : _addMenu,
+              child: const Icon(Icons.add),
+            ),
     );
   }
 }
@@ -274,7 +383,7 @@ class _NameDialogState extends State<NameDialog> {
   }
 
   void _submit() {
-    final error = DriveStore.checkName(_input.text);
+    final error = checkName(_input.text);
     if (error != null) {
       setState(() => _error = error);
       return;

@@ -1,57 +1,93 @@
 import 'dart:io';
 
-import 'package:drive/docs_page.dart';
 import 'package:drive/main.dart';
 import 'package:drive/store.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+/// Giả lập thư mục đã chọn: đường dẫn -> là thư mục hay không.
+Map<String, bool> fakeFolder(List<String> opened) {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  final files = <String, bool>{};
+  TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+      .setMockMethodCallHandler(folderChannel, (call) async {
+    final args = (call.arguments ?? {}) as Map;
+    final name = args['name'] as String?;
+    String parent(String p) =>
+        p.contains('/') ? p.substring(0, p.lastIndexOf('/')) : '';
+    switch (call.method) {
+      case 'hasFolder':
+        return true;
+      case 'list':
+        final dir = args['dir'] as String;
+        return [
+          for (final e in files.entries)
+            if (args['recursive'] == true || parent(e.key) == dir)
+              {'name': e.key, 'dir': e.value, 'size': 1, 'modified': 0}
+        ];
+      case 'mkdir':
+        files[name!] = true;
+        return name;
+      case 'create' || 'import':
+        files[name!] = false;
+        return name;
+      case 'rename':
+        files[joinPath(parent(name!), args['to'] as String)] =
+            files.remove(name)!;
+      case 'delete':
+        files.remove(name);
+      case 'openInDocs':
+        opened.add(name!);
+        return true;
+    }
+    return null;
+  });
+  return files;
+}
+
 void main() {
-  late Directory temp;
-  late DriveStore store;
-
+  late Map<String, bool> files;
+  final opened = <String>[];
   setUp(() {
-    temp = Directory.systemTemp.createTempSync('drive');
-    store = DriveStore(Directory('${temp.path}/root'));
-  });
-  tearDown(() => temp.deleteSync(recursive: true));
-
-  test('thêm file trùng tên không ghi đè', () async {
-    final source = File('${temp.path}/a.txt')..writeAsStringSync('abc');
-    await store.import(store.root, source.path, 'a.txt');
-    await store.import(store.root, source.path, 'a.txt');
-    expect(store.list(store.root).map(DriveStore.nameOf),
-        ['a (1).txt', 'a.txt']);
+    opened.clear();
+    files = fakeFolder(opened);
   });
 
-  test('tìm được trong thư mục con, chặn tên xấu', () {
-    store.createFolder(store.root, 'Ảnh');
-    File('${store.root.path}/Ảnh/mèo.jpg').writeAsStringSync('x');
-    expect(store.list(store.root, query: 'mèo'), hasLength(1));
-    expect(DriveStore.checkName('../x'), isNotNull);
-    expect(DriveStore.checkName('  '), isNotNull);
-  });
-
-  testWidgets('tạo, đổi tên và xóa thư mục', (tester) async {
-    await tester.pumpWidget(DriveApp(store: store));
-
+  Future<void> add(WidgetTester tester, String option, String name) async {
     await tester.tap(find.byType(FloatingActionButton));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Thư mục mới'));
+    await tester.tap(find.text(option));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField), 'Học');
+    await tester.enterText(find.byType(TextField), name);
     await tester.tap(find.text('Xong'));
     await tester.pumpAndSettle();
-    expect(find.text('Học'), findsOneWidget);
+  }
 
+  testWidgets('tạo thư mục, tạo tài liệu bên trong', (tester) async {
+    await tester.pumpWidget(const DriveApp());
+    await tester.pumpAndSettle();
+    await add(tester, 'Thư mục mới', 'Học');
+    await tester.tap(find.text('Học'));
+    await tester.pumpAndSettle();
+    await add(tester, 'Tài liệu mới', 'Toán');
+
+    expect(files, {'Học': true, 'Học/Toán.sdoc': false});
+    expect(opened, ['Học/Toán.sdoc']);
+    expect(find.text('Toán'), findsOneWidget);
+  });
+
+  testWidgets('đổi tên giữ đuôi, xóa', (tester) async {
+    files['A.sdoc'] = false;
+    await tester.pumpWidget(const DriveApp());
+    await tester.pumpAndSettle();
     await tester.tap(find.byType(PopupMenuButton<String>));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Đổi tên'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField), 'Toán');
+    await tester.enterText(find.byType(TextField), 'B');
     await tester.tap(find.text('Xong'));
     await tester.pumpAndSettle();
-    expect(find.text('Toán'), findsOneWidget);
+    expect(files.keys, ['B.sdoc']);
 
     await tester.tap(find.byType(PopupMenuButton<String>));
     await tester.pumpAndSettle();
@@ -59,28 +95,23 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(TextButton, 'Xóa'));
     await tester.pumpAndSettle();
-    expect(store.list(store.root), isEmpty);
+    expect(files, isEmpty);
   });
 
-  testWidgets('hiện tài liệu chung và mở trong Docs', (tester) async {
-    String? opened;
-    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(folderChannel,
-        (call) async {
-      if (call.method == 'hasFolder') return true;
-      if (call.method == 'list') {
-        return [
-          {'name': 'Toán.sdoc', 'size': 10, 'modified': 0}
-        ];
-      }
-      if (call.method == 'openInDocs') opened = (call.arguments as Map)['name'];
-      return true;
-    });
+  test('chuyển file cũ sang thư mục chung', () async {
+    final old = Directory.systemTemp.createTempSync('drive');
+    Directory('${old.path}/Ảnh').createSync();
+    File('${old.path}/Ảnh/mèo.jpg').writeAsStringSync('x');
+    await migrate(old);
 
-    await tester.pumpWidget(DriveApp(store: store));
-    await tester.tap(find.text('Tài liệu Docs'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Toán'));
-    await tester.pumpAndSettle();
-    expect(opened, 'Toán.sdoc');
+    expect(files, {'Ảnh': true, 'Ảnh/mèo.jpg': false});
+    expect(old.listSync(), isEmpty);
+    old.deleteSync();
+  });
+
+  test('chặn tên xấu', () {
+    expect(checkName('../x'), isNotNull);
+    expect(checkName('  '), isNotNull);
+    expect(checkName('Toán'), isNull);
   });
 }

@@ -1,12 +1,12 @@
 # Drive
 
-App quản lý file trên máy (Flutter, Android). File lưu riêng trong app, chưa đồng bộ online.
+App quản lý file trên máy (Flutter, Android), chưa đồng bộ online.
 
-**Tính năng:** tạo thư mục, thêm file từ máy, mở bằng app khác, đổi tên, xóa, tìm theo tên.
+**Tính năng:** trang chính là thư mục người dùng chọn; tạo tài liệu, tạo thư mục, thêm file từ máy, mở, đổi tên, xóa, tìm theo tên (cả thư mục con).
 
-**Thư mục chung với app Docs** (repo `test`): mục `Tài liệu Docs` đọc các file `.sdoc` trong thư mục người dùng chọn, bấm để mở trong Docs. Code Android ở `native/`.
+**Dùng chung với app Soạn thảo** (repo `test`): hai app chọn cùng thư mục, bấm file `.sdoc` để mở trong Soạn thảo. Code Android ở `native/` (`FolderChannel.kt` giống hệt bên repo `test`).
 
-**Lưu ý:** gỡ app là mất toàn bộ file đã lưu trong app.
+File nằm trong thư mục trên máy nên gỡ app không mất. Bản cũ lưu file riêng trong app, bản mới tự chuyển sang thư mục đã chọn.
 
 ## Lấy APK
 

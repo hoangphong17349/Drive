@@ -1,7 +1,7 @@
 name: drive
 description: App quan ly file tren may
 publish_to: none
-version: 0.3.1+4
+version: 0.4.0+5
 
 environment:
   sdk: ^3.12.0
@@ -11,7 +11,6 @@ dependencies:
     sdk: flutter
   path_provider: ^2.1.0
   file_picker: ^13.6.3
-  open_file: ^4.0.0
 
 dev_dependencies:
   flutter_lints: ^6.0.0

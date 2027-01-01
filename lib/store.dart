@@ -1,67 +1,85 @@
+import 'dart:convert';
 import 'dart:io';
 
-/// Thao tác với file và thư mục trong kho của app.
-class DriveStore {
-  DriveStore(this.root) {
-    root.createSync(recursive: true);
-  }
+import 'package:flutter/services.dart';
 
-  final Directory root;
+const folderChannel = MethodChannel('folder');
+const docExtension = '.sdoc';
 
-  static String nameOf(FileSystemEntity e) =>
-      e.path.split(Platform.pathSeparator).last;
+/// Một file hoặc thư mục trong thư mục đã chọn.
+class Item {
+  Item(this.path, {required this.isDir, this.size = 0});
 
-  /// Thư mục xếp trước, sau đó theo tên. Có [query] thì tìm cả thư mục con.
-  List<FileSystemEntity> list(Directory dir, {String query = ''}) {
-    final q = query.trim().toLowerCase();
-    final items = dir
-        .listSync(recursive: q.isNotEmpty, followLinks: false)
-        .where((e) => nameOf(e).toLowerCase().contains(q))
-        .toList();
-    items.sort((a, b) {
-      if ((a is Directory) != (b is Directory)) return a is Directory ? -1 : 1;
-      return nameOf(a).toLowerCase().compareTo(nameOf(b).toLowerCase());
+  factory Item.fromMap(Map<dynamic, dynamic> map) => Item(
+        map['name'] as String,
+        isDir: map['dir'] == true,
+        size: map['size'] as int,
+      );
+
+  /// Đường dẫn tính từ thư mục đã chọn.
+  final String path;
+  final bool isDir;
+  final int size;
+
+  String get name => path.substring(path.lastIndexOf('/') + 1);
+  bool get isDoc => !isDir && name.endsWith(docExtension);
+
+  /// Tên hiện trên màn hình: tài liệu thì ẩn đuôi.
+  String get label =>
+      isDoc ? name.substring(0, name.length - docExtension.length) : name;
+}
+
+String joinPath(String dir, String name) => dir.isEmpty ? name : '$dir/$name';
+
+/// Thư mục xếp trước, sau đó theo tên. Có [query] thì tìm cả thư mục con.
+Future<List<Item>> listItems(String dir, {String query = ''}) async {
+  final q = query.trim().toLowerCase();
+  final raw = (await folderChannel.invokeListMethod<Map<dynamic, dynamic>>(
+      'list', {'dir': dir, 'recursive': q.isNotEmpty}))!;
+  return raw
+      .map(Item.fromMap)
+      .where((i) => i.label.toLowerCase().contains(q))
+      .toList()
+    ..sort((a, b) {
+      if (a.isDir != b.isDir) return a.isDir ? -1 : 1;
+      return a.name.toLowerCase().compareTo(b.name.toLowerCase());
     });
-    return items;
-  }
+}
 
-  /// Trả về lỗi nếu tên không dùng được, ngược lại trả về null.
-  static String? checkName(String name) {
-    final n = name.trim();
-    if (n.isEmpty) return 'Tên không được để trống';
-    if (n == '.' || n == '..' || n.contains('/') || n.contains('\\')) {
-      return 'Tên không hợp lệ';
+/// Trả về lỗi nếu tên không dùng được, ngược lại trả về null.
+String? checkName(String name) {
+  final n = name.trim();
+  if (n.isEmpty) return 'Tên không được để trống';
+  if (n.startsWith('.') || RegExp(r'[/\\:*?"<>|]').hasMatch(n)) {
+    return 'Tên không hợp lệ';
+  }
+  return null;
+}
+
+/// Tạo tài liệu trống, trả về đường dẫn (trùng tên thì được thêm số).
+Future<String> createDoc(String dir, String title) async =>
+    (await folderChannel.invokeMethod<String>('create', {
+      'name': joinPath(dir, '$title$docExtension'),
+      'text': jsonEncode({'title': title, 'body': '', 'content': null}),
+    }))!;
+
+/// Chuyển file của bản cũ (lưu riêng trong app) sang thư mục đã chọn.
+/// Chỉ xóa bản cũ của file nào đã chép xong.
+Future<void> migrate(Directory old, [String into = '']) async {
+  if (!old.existsSync()) return;
+  for (final entry in old.listSync(followLinks: false)) {
+    final name = entry.path.split(Platform.pathSeparator).last;
+    if (entry is Directory) {
+      final to = await folderChannel
+          .invokeMethod<String>('mkdir', {'name': joinPath(into, name)});
+      await migrate(entry, to!);
+      if (entry.listSync().isEmpty) entry.deleteSync();
+    } else if (entry is File) {
+      await folderChannel.invokeMethod(
+          'import', {'name': joinPath(into, name), 'source': entry.path});
+      entry.deleteSync();
     }
-    return null;
   }
-
-  bool _exists(String path) =>
-      FileSystemEntity.typeSync(path) != FileSystemEntityType.notFound;
-
-  /// Trùng tên thì thêm số: "a.txt" thành "a (1).txt".
-  String freePath(Directory dir, String name) {
-    var path = '${dir.path}/$name';
-    final dot = name.lastIndexOf('.');
-    final base = dot > 0 ? name.substring(0, dot) : name;
-    final ext = dot > 0 ? name.substring(dot) : '';
-    for (var i = 1; _exists(path); i++) {
-      path = '${dir.path}/$base ($i)$ext';
-    }
-    return path;
-  }
-
-  void createFolder(Directory dir, String name) =>
-      Directory(freePath(dir, name.trim())).createSync();
-
-  void rename(FileSystemEntity item, String name) {
-    if (name.trim() == nameOf(item)) return;
-    item.renameSync(freePath(item.parent, name.trim()));
-  }
-
-  void delete(FileSystemEntity item) => item.deleteSync(recursive: true);
-
-  Future<void> import(Directory dir, String sourcePath, String name) =>
-      File(sourcePath).copy(freePath(dir, name));
 }
 
 String formatSize(int bytes) {
