@@ -6,6 +6,8 @@ Tải APK mới nhất: https://github.com/hoangphong17349/Drive/releases/downlo
 
 **Đọc README của repo `hoangphong17349/test` (app Soạn thảo) trước**: cách làm việc với chủ repo, định dạng file `.sdoc`, lưu ý build. Quy tắc chung: giải thích mọi từ tiếng Anh, không kẻ bảng, đang thảo luận thì không code, đẩy thẳng `main`, **KHÔNG tạo lại `signing/debug.keystore`**.
 
+- Thêm hay sửa tính năng, cấu trúc, cách làm việc thì **cập nhật README.md luôn** trong cùng lần đẩy (cả repo nào bị ảnh hưởng).
+
 ## Tính năng
 
 - Trang chính là thư mục người dùng chọn (chọn cùng thư mục với Soạn thảo).
