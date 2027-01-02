@@ -13,6 +13,7 @@ Tải APK mới nhất: https://github.com/hoangphong17349/Drive/releases/downlo
 - Trang chính là thư mục người dùng chọn (chọn cùng thư mục với Soạn thảo).
 - Nút +: tài liệu mới (mở ngay trong Soạn thảo), thư mục mới (thư mục thật), thêm file từ máy.
 - Mở, đổi tên, di chuyển, xóa (xóa thật trên máy), tìm theo tên cả thư mục con, sao chép ID tài liệu.
+- Tài liệu mở từ Drive: quay lại thì về Drive (do app Soạn thảo xử lý, cần Soạn thảo 0.12.1 trở lên).
 - Nhấn giữ để chọn nhiều: di chuyển, xóa, đổi màu (khi chỉ chọn thư mục).
 - Màu thư mục: lưu ở `mau-thu-muc.json` ngoài cùng (Drive ẩn file này), đi theo khi đổi tên, di chuyển trong Drive.
 - Gỡ app không mất file. File của bản cũ (lưu trong app) tự chuyển sang thư mục đã chọn.
