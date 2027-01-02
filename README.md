@@ -1,19 +1,23 @@
 # Drive
 
-App quản lý file trên máy (Flutter, Android), chưa đồng bộ online.
+App quản lý file (Flutter, Android), chưa đồng bộ online. Phiên bản 0.6.0.
 
-**Tính năng:** trang chính là thư mục người dùng chọn; tạo tài liệu, tạo thư mục, thêm file từ máy, mở, đổi tên, di chuyển, xóa, sao chép ID tài liệu (để liên kết trong Soạn thảo), tìm theo tên (cả thư mục con).
+Tải APK mới nhất: https://github.com/hoangphong17349/Drive/releases/download/apk/drive.apk
 
-**Dùng chung với app Soạn thảo** (repo `test`): hai app chọn cùng thư mục, bấm file `.sdoc` để mở trong Soạn thảo. Code Android ở `native/` (`FolderChannel.kt` giống hệt bên repo `test`).
+**Đọc README của repo `hoangphong17349/test` (app Soạn thảo) trước**: cách làm việc với chủ repo, định dạng file `.sdoc`, lưu ý build. Quy tắc chung: giải thích mọi từ tiếng Anh, không kẻ bảng, đang thảo luận thì không code, đẩy thẳng `main`, **KHÔNG tạo lại `signing/debug.keystore`**.
 
-File nằm trong thư mục trên máy nên gỡ app không mất. Bản cũ lưu file riêng trong app, bản mới tự chuyển sang thư mục đã chọn.
+## Tính năng
 
-## Lấy APK
+- Trang chính là thư mục người dùng chọn (chọn cùng thư mục với Soạn thảo).
+- Nút +: tài liệu mới (mở ngay trong Soạn thảo), thư mục mới (thư mục thật), thêm file từ máy.
+- Mở, đổi tên, di chuyển, xóa (xóa thật trên máy), tìm theo tên cả thư mục con, sao chép ID tài liệu.
+- Gỡ app không mất file. File của bản cũ (lưu trong app) tự chuyển sang thư mục đã chọn.
 
-Tải thẳng bản mới nhất: https://github.com/hoangphong17349/Drive/releases/download/apk/drive.apk
+## Cấu trúc
 
-## Khóa ký: KHÔNG tạo lại
-
-`signing/debug.keystore` là khóa cố định. **Không tạo mới, thay hay xóa**, nếu không sẽ không cài đè được.
-
-Khóa này công khai, chỉ để test. Trước khi phát hành thật, đổi sang khóa bí mật (GitHub Secrets).
+- `lib/main.dart`: giao diện
+- `lib/store.dart`: thao tác file, ID, chuyển file cũ
+- `native/FolderChannel.kt`: **giống hệt** bản bên repo `test`
+- `native/MainActivity.kt`: mở tài liệu bằng Soạn thảo
+- `native/patch.py`: chép code Android, icon vào dự án
+- `test/widget_test.dart`: kiểm thử
