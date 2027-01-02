@@ -7,6 +7,9 @@ import 'package:flutter/services.dart';
 const folderChannel = MethodChannel('folder');
 const docExtension = '.sdoc';
 
+/// File ghi màu thư mục, nằm ngoài cùng và không hiện trong danh sách.
+const colorsFile = 'mau-thu-muc.json';
+
 /// Một file hoặc thư mục trong thư mục đã chọn.
 class Item {
   Item(this.path, {required this.isDir, this.size = 0});
@@ -39,7 +42,8 @@ Future<List<Item>> listItems(String dir, {String query = ''}) async {
       'list', {'dir': dir, 'recursive': q.isNotEmpty}))!;
   return raw
       .map(Item.fromMap)
-      .where((i) => i.label.toLowerCase().contains(q))
+      .where((i) =>
+          i.path != colorsFile && i.label.toLowerCase().contains(q))
       .toList()
     ..sort((a, b) {
       if (a.isDir != b.isDir) return a.isDir ? -1 : 1;
@@ -47,23 +51,73 @@ Future<List<Item>> listItems(String dir, {String query = ''}) async {
     });
 }
 
-/// Các thư mục có thể chuyển [item] tới, "" là ngoài cùng.
-Future<List<String>> moveTargets(Item item) async {
+String parentOf(String path) =>
+    path.contains('/') ? path.substring(0, path.lastIndexOf('/')) : '';
+
+/// Bỏ những mục đã nằm trong một thư mục cũng được chọn.
+List<Item> topLevel(List<Item> items) => items
+    .where((i) => !items.any((d) => d.isDir && i.path.startsWith('${d.path}/')))
+    .toList();
+
+/// Các thư mục có thể chuyển [items] tới, "" là ngoài cùng.
+Future<List<String>> moveTargets(List<Item> items) async {
   final all = await folderChannel.invokeListMethod<Map<dynamic, dynamic>>(
       'list', {'dir': '', 'recursive': true});
-  final parent =
-      item.path.substring(0, item.path.length - item.name.length);
   return [
     '',
     ...all!.map(Item.fromMap).where((i) => i.isDir).map((i) => i.path),
   ]
-      // Bỏ chỗ đang nằm, chính nó và thư mục con của nó.
+      // Bỏ nơi tất cả đang nằm, các thư mục đang chọn và thư mục con của chúng.
       .where((d) =>
-          joinPath(d, item.name) != '$parent${item.name}' &&
-          d != item.path &&
-          !d.startsWith('${item.path}/'))
+          !items.every((i) => parentOf(i.path) == d) &&
+          !items.any(
+              (i) => i.isDir && (d == i.path || d.startsWith('${i.path}/'))))
       .toList()
     ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+}
+
+/// Màu đã đặt: đường dẫn thư mục -> tên màu.
+Future<Map<String, String>> readColors() async {
+  final root = await folderChannel.invokeListMethod<Map<dynamic, dynamic>>(
+      'list', {'dir': '', 'recursive': false});
+  if (!root!.any((e) => e['name'] == colorsFile)) return {};
+  final text =
+      await folderChannel.invokeMethod<String>('read', {'name': colorsFile});
+  try {
+    return Map<String, String>.from(jsonDecode(text!) as Map);
+  } catch (_) {
+    return {}; // file hỏng thì coi như chưa đặt màu
+  }
+}
+
+Future<void> _writeColors(Map<String, String> colors) => folderChannel
+    .invokeMethod('write', {'name': colorsFile, 'text': jsonEncode(colors)});
+
+/// Đặt màu cho các thư mục, [color] null là về màu mặc định.
+Future<void> setColors(Iterable<String> paths, String? color) async {
+  final colors = await readColors();
+  for (final path in paths) {
+    if (color == null) {
+      colors.remove(path);
+    } else {
+      colors[path] = color;
+    }
+  }
+  await _writeColors(colors);
+}
+
+/// Giữ màu đi theo thư mục khi đổi tên, di chuyển ([to] mới) hoặc xóa (null),
+/// kể cả các thư mục con.
+Future<void> moveColors(String from, String? to) async {
+  final colors = await readColors();
+  final hits =
+      colors.keys.where((k) => k == from || k.startsWith('$from/')).toList();
+  if (hits.isEmpty) return;
+  for (final key in hits) {
+    final color = colors.remove(key)!;
+    if (to != null) colors['$to${key.substring(from.length)}'] = color;
+  }
+  await _writeColors(colors);
 }
 
 /// Trả về lỗi nếu tên không dùng được, ngược lại trả về null.

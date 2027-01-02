@@ -13,6 +13,18 @@ Future<void> main() async {
   runApp(DriveApp(oldFiles: Directory('${docs.path}/drive')));
 }
 
+/// Màu thư mục chọn được: tên lưu trong file -> màu.
+const folderColors = <String, Color>{
+  'Đỏ': Colors.red,
+  'Cam': Colors.orange,
+  'Vàng': Colors.amber,
+  'Xanh lá': Colors.green,
+  'Xanh dương': Colors.blue,
+  'Tím': Colors.purple,
+  'Hồng': Colors.pink,
+  'Xám': Colors.blueGrey,
+};
+
 class DriveApp extends StatelessWidget {
   const DriveApp({super.key, this.oldFiles});
 
@@ -47,12 +59,24 @@ class _FolderPageState extends State<FolderPage> {
   bool _busy = false;
   bool _needsFolder = false;
   List<Item>? _items;
+  Map<String, String> _colors = {};
+
+  /// Đường dẫn các mục đang chọn; khác rỗng là đang ở chế độ chọn nhiều.
+  final Set<String> _selected = {};
   int _loads = 0;
   Future<void>? _migrating;
 
   late final AppLifecycleListener _lifecycle;
 
   bool get _isRoot => widget.dir.isEmpty;
+  bool get _selecting => _selected.isNotEmpty;
+
+  List<Item> get _picked =>
+      [...?_items?.where((i) => _selected.contains(i.path))];
+
+  void _toggle(Item item) => setState(() {
+        if (!_selected.remove(item.path)) _selected.add(item.path);
+      });
 
   @override
   void initState() {
@@ -80,10 +104,13 @@ class _FolderPageState extends State<FolderPage> {
       }
       await _moveOldFiles();
       final items = await listItems(widget.dir, query: _query);
+      final colors = await readColors();
       // Bỏ kết quả cũ nếu đã có lần tải mới hơn.
       if (!mounted || load != _loads) return;
       setState(() {
         _items = items;
+        _colors = colors;
+        _selected.retainAll(items.map((i) => i.path));
         _needsFolder = false;
       });
     } on PlatformException catch (e) {
@@ -196,30 +223,64 @@ class _FolderPageState extends State<FolderPage> {
     if (name == null || !mounted) return;
     if (item.isDoc) name = '$name$docExtension';
     if (name == item.name) return;
-    await _run(() => folderChannel
-        .invokeMethod('rename', {'name': item.path, 'to': name}));
+    await _run(() async {
+      await folderChannel
+          .invokeMethod('rename', {'name': item.path, 'to': name});
+      if (item.isDir) {
+        await moveColors(item.path, joinPath(parentOf(item.path), name!));
+      }
+    });
   }
 
-  Future<void> _move(Item item) async {
+  /// Làm [action] với từng mục; mục nào hỏng thì vẫn làm tiếp các mục còn lại.
+  Future<void> _each(
+      List<Item> items, Future<void> Function(Item) action) async {
+    setState(() {
+      _busy = true;
+      _selected.clear();
+    });
+    final errors = <String>[];
+    for (final item in items) {
+      try {
+        await action(item);
+      } on PlatformException catch (e) {
+        errors.add('${item.label}: ${e.message}');
+      }
+    }
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (errors.isNotEmpty) {
+      _message(errors.length == 1
+          ? 'Lỗi: ${errors.first}'
+          : 'Lỗi ${errors.length} mục. ${errors.first}');
+    }
+    await _load();
+  }
+
+  Future<void> _move(List<Item> selected) async {
+    final items = topLevel(selected);
     final List<String> targets;
     try {
-      targets = await moveTargets(item);
+      targets = await moveTargets(items);
     } on PlatformException catch (e) {
       if (mounted) _message('Lỗi: ${e.message}');
       return;
     }
     if (!mounted) return;
     if (targets.isEmpty) return _message('Chưa có thư mục nào khác');
+    final what = items.length == 1
+        ? '"${items.first.label}"'
+        : '${items.length} mục';
     final to = await showDialog<String>(
       context: context,
       builder: (context) => SimpleDialog(
-        title: Text('Chuyển "${item.label}" tới'),
+        title: Text('Chuyển $what tới'),
         children: [
           for (final dir in targets)
             SimpleDialogOption(
               onPressed: () => Navigator.pop(context, dir),
               child: Row(children: [
-                const Icon(Icons.folder),
+                Icon(Icons.folder, color: folderColors[_colors[dir]]),
                 const SizedBox(width: 12),
                 Expanded(child: Text(dir.isEmpty ? 'Drive của tôi' : dir)),
               ]),
@@ -228,8 +289,42 @@ class _FolderPageState extends State<FolderPage> {
       ),
     );
     if (to == null || !mounted) return;
-    await _run(() => folderChannel
-        .invokeMethod('move', {'name': item.path, 'to': to}));
+    // Mục đã nằm sẵn ở nơi đến thì bỏ qua.
+    await _each(items.where((i) => parentOf(i.path) != to).toList(),
+        (item) async {
+      await folderChannel
+          .invokeMethod('move', {'name': item.path, 'to': to});
+      if (item.isDir) await moveColors(item.path, joinPath(to, item.name));
+    });
+  }
+
+  Future<void> _color(List<Item> folders) async {
+    // "" là màu mặc định, null là bấm ra ngoài.
+    final color = await showDialog<String>(
+      context: context,
+      builder: (context) {
+        Widget dot(String name, Color? color) => IconButton(
+              tooltip: name.isEmpty ? 'Mặc định' : name,
+              iconSize: 40,
+              icon: Icon(Icons.folder, color: color),
+              onPressed: () => Navigator.pop(context, name),
+            );
+        return AlertDialog(
+          title: const Text('Màu thư mục'),
+          content: Wrap(
+            alignment: WrapAlignment.center,
+            children: [
+              dot('', null),
+              for (final e in folderColors.entries) dot(e.key, e.value),
+            ],
+          ),
+        );
+      },
+    );
+    if (color == null || !mounted) return;
+    setState(_selected.clear);
+    await _run(() => setColors(
+        folders.map((f) => f.path), color.isEmpty ? null : color));
   }
 
   Future<void> _copyId(Item item) async {
@@ -242,13 +337,22 @@ class _FolderPageState extends State<FolderPage> {
     }
   }
 
-  Future<void> _delete(Item item) async {
+  Future<void> _delete(List<Item> selected) async {
+    final items = topLevel(selected);
+    final one = items.length == 1 ? items.first : null;
+    final hasDir = items.any((i) => i.isDir);
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text(
-            item.isDir ? 'Xóa thư mục và mọi thứ bên trong?' : 'Xóa file?'),
-        content: Text('${item.label}\n\nFile sẽ bị xóa khỏi máy.'),
+        title: Text(one == null
+            ? 'Xóa ${items.length} mục?'
+            : one.isDir
+                ? 'Xóa thư mục và mọi thứ bên trong?'
+                : 'Xóa file?'),
+        content: Text(one != null
+            ? '${one.label}\n\nFile sẽ bị xóa khỏi máy.'
+            : '${hasDir ? 'Gồm cả mọi thứ bên trong thư mục. ' : ''}'
+                'File sẽ bị xóa khỏi máy.'),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(context, false),
@@ -260,8 +364,10 @@ class _FolderPageState extends State<FolderPage> {
       ),
     );
     if (ok != true || !mounted) return;
-    await _run(
-        () => folderChannel.invokeMethod('delete', {'name': item.path}));
+    await _each(items, (item) async {
+      await folderChannel.invokeMethod('delete', {'name': item.path});
+      if (item.isDir) await moveColors(item.path, null);
+    });
   }
 
   void _addMenu() {
@@ -299,30 +405,45 @@ class _FolderPageState extends State<FolderPage> {
         item.path.substring(0, item.path.lastIndexOf('/')),
       if (!item.isDir) formatSize(item.size),
     ].join(' · ');
+    final selected = _selected.contains(item.path);
     return ListTile(
-      leading: Icon(item.isDir
-          ? Icons.folder
-          : item.isDoc
-              ? Icons.description
-              : Icons.insert_drive_file_outlined),
+      selected: selected,
+      leading: selected
+          ? const Icon(Icons.check_circle)
+          : Icon(
+              item.isDir
+                  ? Icons.folder
+                  : item.isDoc
+                      ? Icons.description
+                      : Icons.insert_drive_file_outlined,
+              color: item.isDir ? folderColors[_colors[item.path]] : null,
+            ),
       title: Text(item.label, maxLines: 1, overflow: TextOverflow.ellipsis),
       subtitle: details.isEmpty ? null : Text(details),
-      trailing: PopupMenuButton<String>(
+      trailing: _selecting
+          ? null
+          : PopupMenuButton<String>(
         onSelected: (v) => switch (v) {
           'rename' => _rename(item),
-          'move' => _move(item),
+          'move' => _move([item]),
+          'color' => _color([item]),
           'id' => _copyId(item),
-          _ => _delete(item),
+          _ => _delete([item]),
         },
         itemBuilder: (_) => [
           if (item.isDoc)
             const PopupMenuItem(value: 'id', child: Text('Sao chép ID')),
+          if (item.isDir)
+            const PopupMenuItem(value: 'color', child: Text('Màu thư mục')),
           const PopupMenuItem(value: 'rename', child: Text('Đổi tên')),
           const PopupMenuItem(value: 'move', child: Text('Di chuyển')),
           const PopupMenuItem(value: 'delete', child: Text('Xóa')),
         ],
       ),
-      onTap: () => _open(item),
+      onTap: _busy
+          ? null
+          : () => _selecting ? _toggle(item) : _open(item),
+      onLongPress: _busy ? null : () => _toggle(item),
     );
   }
 
@@ -360,10 +481,57 @@ class _FolderPageState extends State<FolderPage> {
     );
   }
 
+  AppBar _selectionBar() {
+    final picked = _picked;
+    return AppBar(
+      leading: IconButton(
+        tooltip: 'Bỏ chọn',
+        icon: const Icon(Icons.close),
+        onPressed: () => setState(_selected.clear),
+      ),
+      title: Text('${picked.length}'),
+      actions: [
+        IconButton(
+          tooltip: 'Chọn tất cả',
+          icon: const Icon(Icons.select_all),
+          onPressed: () => setState(
+              () => _selected.addAll(_items!.map((i) => i.path))),
+        ),
+        if (picked.every((i) => i.isDir))
+          IconButton(
+            tooltip: 'Màu thư mục',
+            icon: const Icon(Icons.palette_outlined),
+            onPressed: () => _color(picked),
+          ),
+        IconButton(
+          tooltip: 'Di chuyển',
+          icon: const Icon(Icons.drive_file_move_outlined),
+          onPressed: () => _move(picked),
+        ),
+        IconButton(
+          tooltip: 'Xóa',
+          icon: const Icon(Icons.delete_outline),
+          onPressed: () => _delete(picked),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    // Đang chọn thì nút quay lại chỉ bỏ chọn.
+    return PopScope(
+      canPop: !_selecting,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) setState(_selected.clear);
+      },
+      child: _page(),
+    );
+  }
+
+  Widget _page() {
     return Scaffold(
-      appBar: AppBar(
+      appBar: _selecting ? _selectionBar() : AppBar(
         title: _searching
             ? TextField(
                 autofocus: true,
@@ -385,6 +553,7 @@ class _FolderPageState extends State<FolderPage> {
                 setState(() {
                   _searching = !_searching;
                   _query = '';
+                  _selected.clear();
                 });
                 _load();
               },
@@ -402,7 +571,7 @@ class _FolderPageState extends State<FolderPage> {
           Expanded(child: _body()),
         ],
       ),
-      floatingActionButton: _needsFolder || _items == null
+      floatingActionButton: _needsFolder || _items == null || _selecting
           ? null
           : FloatingActionButton(
               onPressed: _busy ? null : _addMenu,

@@ -123,6 +123,73 @@ void main() {
     expect(find.text('A'), findsNothing);
   });
 
+  testWidgets('chọn nhiều rồi di chuyển, xóa', (tester) async {
+    files['Học'] = true;
+    files['A.sdoc'] = false;
+    files['B.sdoc'] = false;
+    files['C.sdoc'] = false;
+    await tester.pumpWidget(const DriveApp());
+    await tester.pumpAndSettle();
+    await tester.longPress(find.text('A'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('B'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Di chuyển'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(SimpleDialogOption, 'Học'));
+    await tester.pumpAndSettle();
+    expect(files, {
+      'Học': true,
+      'Học/A.sdoc': false,
+      'Học/B.sdoc': false,
+      'C.sdoc': false,
+    });
+
+    await tester.longPress(find.text('C'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Chọn tất cả'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Xóa'));
+    await tester.pumpAndSettle();
+    expect(find.text('Xóa 2 mục?'), findsOneWidget);
+    await tester.tap(find.widgetWithText(TextButton, 'Xóa'));
+    await tester.pumpAndSettle();
+    expect(files.containsKey('C.sdoc'), false);
+    expect(files.containsKey('Học'), false);
+  });
+
+  testWidgets('đặt màu thư mục, đổi tên vẫn giữ màu', (tester) async {
+    files['Học'] = true;
+    await tester.pumpWidget(const DriveApp());
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(PopupMenuButton<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Màu thư mục'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Đỏ'));
+    await tester.pumpAndSettle();
+    expect(await readColors(), {'Học': 'Đỏ'});
+    expect(find.text(colorsFile), findsNothing);
+    expect(tester.widget<Icon>(find.byIcon(Icons.folder)).color, Colors.red);
+
+    await tester.tap(find.byType(PopupMenuButton<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Đổi tên'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Làm');
+    await tester.tap(find.text('Xong'));
+    await tester.pumpAndSettle();
+    expect(await readColors(), {'Làm': 'Đỏ'});
+  });
+
+  test('màu đi theo thư mục con', () async {
+    await setColors(['a', 'a/b', 'ab'], 'Tím');
+    await moveColors('a', 'x/a');
+    expect(await readColors(), {'x/a': 'Tím', 'x/a/b': 'Tím', 'ab': 'Tím'});
+    await moveColors('x', null);
+    expect(await readColors(), {'ab': 'Tím'});
+  });
+
   test('cấp ID một lần, tài liệu mới có sẵn ID', () async {
     texts['A.sdoc'] = '{"title":"A","body":"x","content":null}';
     final id = await docId('A.sdoc');
