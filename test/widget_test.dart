@@ -190,15 +190,9 @@ void main() {
     expect(await readColors(), {'ab': 'Tím'});
   });
 
-  test('cấp ID một lần, tài liệu mới có sẵn ID', () async {
-    texts['A.sdoc'] = '{"title":"A","body":"x","content":null}';
-    final id = await docId('A.sdoc');
-    expect(id, hasLength(10));
-    expect(await docId('A.sdoc'), id);
-    expect(texts['A.sdoc'], contains('"body":"x"'));
-
+  test('tạo tài liệu mới', () async {
     await createDoc('', 'B');
-    expect(texts['B.sdoc'], contains('"id":"'));
+    expect(texts['B.sdoc'], contains('"title":"B"'));
   });
 
   test('chuyển file cũ sang thư mục chung', () async {

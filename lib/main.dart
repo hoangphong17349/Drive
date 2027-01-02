@@ -327,16 +327,6 @@ class _FolderPageState extends State<FolderPage> {
         folders.map((f) => f.path), color.isEmpty ? null : color));
   }
 
-  Future<void> _copyId(Item item) async {
-    try {
-      final id = await docId(item.path);
-      await Clipboard.setData(ClipboardData(text: id));
-      if (mounted) _message('Đã sao chép ID: $id');
-    } catch (_) {
-      if (mounted) _message('Không lấy được ID của tài liệu này');
-    }
-  }
-
   Future<void> _delete(List<Item> selected) async {
     final items = topLevel(selected);
     final one = items.length == 1 ? items.first : null;
@@ -427,12 +417,9 @@ class _FolderPageState extends State<FolderPage> {
           'rename' => _rename(item),
           'move' => _move([item]),
           'color' => _color([item]),
-          'id' => _copyId(item),
           _ => _delete([item]),
         },
         itemBuilder: (_) => [
-          if (item.isDoc)
-            const PopupMenuItem(value: 'id', child: Text('Sao chép ID')),
           if (item.isDir)
             const PopupMenuItem(value: 'color', child: Text('Màu thư mục')),
           const PopupMenuItem(value: 'rename', child: Text('Đổi tên')),

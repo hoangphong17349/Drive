@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:math';
 
 import 'package:flutter/services.dart';
 
@@ -130,33 +129,12 @@ String? checkName(String name) {
   return null;
 }
 
-/// Mã định danh của tài liệu: 10 ký tự ngẫu nhiên, giữ nguyên khi đổi tên hay chuyển chỗ.
-String newId() {
-  const chars = 'abcdefghijklmnopqrstuvwxyz0123456789';
-  final random = Random.secure();
-  return [for (var i = 0; i < 10; i++) chars[random.nextInt(chars.length)]]
-      .join();
-}
-
-/// ID của tài liệu; tài liệu cũ chưa có thì cấp và ghi vào file.
-Future<String> docId(String path) async {
-  final text =
-      await folderChannel.invokeMethod<String>('read', {'name': path});
-  final json = jsonDecode(text!) as Map<String, dynamic>;
-  final old = json['id'];
-  if (old is String) return old;
-  final id = newId();
-  await folderChannel.invokeMethod(
-      'write', {'name': path, 'text': jsonEncode({...json, 'id': id})});
-  return id;
-}
-
 /// Tạo tài liệu trống, trả về đường dẫn (trùng tên thì được thêm số).
 Future<String> createDoc(String dir, String title) async =>
     (await folderChannel.invokeMethod<String>('create', {
       'name': joinPath(dir, '$title$docExtension'),
       'text': jsonEncode(
-          {'id': newId(), 'title': title, 'body': '', 'content': null}),
+          {'title': title, 'body': '', 'content': null}),
     }))!;
 
 /// Chuyển file của bản cũ (lưu riêng trong app) sang thư mục đã chọn.

@@ -1,6 +1,6 @@
 # Drive
 
-App quản lý file (Flutter, Android), chưa đồng bộ online. Phiên bản 0.7.0.
+App quản lý file (Flutter, Android), chưa đồng bộ online. Phiên bản 0.8.0.
 
 Tải APK mới nhất: https://github.com/hoangphong17349/Drive/releases/download/apk/drive.apk
 
@@ -12,7 +12,7 @@ Tải APK mới nhất: https://github.com/hoangphong17349/Drive/releases/downlo
 
 - Trang chính là thư mục người dùng chọn (chọn cùng thư mục với Soạn thảo).
 - Nút +: tài liệu mới (mở ngay trong Soạn thảo), thư mục mới (thư mục thật), thêm file từ máy.
-- Mở, đổi tên, di chuyển, xóa (xóa thật trên máy), tìm theo tên cả thư mục con, sao chép ID tài liệu.
+- Mở, đổi tên, di chuyển, xóa (xóa thật trên máy), tìm theo tên cả thư mục con.
 - Tài liệu mở từ Drive: quay lại thì về Drive (do app Soạn thảo xử lý, cần Soạn thảo 0.12.1 trở lên).
 - Nhấn giữ để chọn nhiều: di chuyển, xóa, đổi màu (khi chỉ chọn thư mục).
 - Màu thư mục: lưu ở `mau-thu-muc.json` ngoài cùng (Drive ẩn file này), đi theo khi đổi tên, di chuyển trong Drive.
@@ -21,7 +21,7 @@ Tải APK mới nhất: https://github.com/hoangphong17349/Drive/releases/downlo
 ## Cấu trúc
 
 - `lib/main.dart`: giao diện
-- `lib/store.dart`: thao tác file, ID, chuyển file cũ
+- `lib/store.dart`: thao tác file, chuyển file cũ
 - `native/FolderChannel.kt`: **giống hệt** bản bên repo `test`
 - `native/MainActivity.kt`: mở tài liệu bằng Soạn thảo
 - `native/patch.py`: chép code Android, icon vào dự án
